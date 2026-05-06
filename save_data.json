@@ -1,0 +1,47 @@
+{
+  "difficulty": 2,
+  "chaos": 2,
+  "rtx_on": true,
+  "sound_on": true,
+  "volume": 0.55,
+  "two_player": true,
+  "achievements": [
+    "angry_pickup",
+    "chaos_3",
+    "combo_5",
+    "enemy_defeat",
+    "first_break",
+    "first_coin",
+    "first_purchase",
+    "map_fight",
+    "reaction_win",
+    "rpg_level_3",
+    "rtx_on",
+    "rude_start",
+    "score_5000",
+    "slot_jackpot",
+    "stonks_profit",
+    "three_hazards",
+    "two_equipped",
+    "two_player"
+  ],
+  "money": 170,
+  "owned_upgrades": [
+    "golden_coupon",
+    "hot_sauce_ball",
+    "jumbo_handle",
+    "safety_feather",
+    "sidekick_sprite"
+  ],
+  "equipped_upgrades": [
+    "safety_feather",
+    "sidekick_sprite"
+  ],
+  "visited_nodes": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ]
+}
