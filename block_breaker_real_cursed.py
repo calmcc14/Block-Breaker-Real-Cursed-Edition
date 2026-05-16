@@ -81,7 +81,6 @@ DELTARUNE_LINES = [
 MENU_OPTIONS = [
     "START THE INCIDENT",
     "MAP",
-    "MINIGAMES",
     "SHOP",
     "DIFFICULTY",
     "CHAOS SETTING",
@@ -193,6 +192,10 @@ ACHIEVEMENTS = {
     "first_coin": "Capitalism Tutorial",
     "first_purchase": "Bought A Problem",
     "two_equipped": "Cup-ish Build Online",
+    "outmaway_sighting": "Outta The Paddle Way",
+    "ice_kicked": "Received One Cold Opinion",
+    "natural_enemies": "Tiny Ecology Happened",
+    "computer_owner": "Logged Onto Trouble",
 }
 
 SHOP_ITEMS = [
@@ -230,6 +233,14 @@ SHOP_ITEMS = [
         "cost": 60,
         "sprite": "FIRE",
         "desc": "Equip: more score and enemy damage, but the ball gets spicy.",
+    },
+    {
+        "key": "cursed_computer",
+        "name": "Questionable Computer",
+        "cost": 120,
+        "sprite": "COMPUTER",
+        "type": "unlock",
+        "desc": "Unlock: adds the WEBSITE menu option with online-ish minigames.",
     },
 ]
 
@@ -325,6 +336,24 @@ class Hazard:
     rect: pygame.Rect
     dx: float
     color: tuple[int, int, int]
+
+
+@dataclass
+class KickerEnemy:
+    rect: pygame.Rect
+    dx: float
+    kick_timer: int
+    panic_timer: int
+    stationary: bool
+    hp: int = 3
+
+
+@dataclass
+class IcyBlock:
+    rect: pygame.Rect
+    dx: float
+    life: int
+    spin: float
 
 
 @dataclass
@@ -435,6 +464,8 @@ class Game:
         self.invaders = []
         self.hazards = []
         self.falling = []
+        self.kicker_enemies = []
+        self.icy_blocks = []
         self.blocks = []
         self.sounds = {}
         self.audio_ready = False
@@ -537,6 +568,15 @@ class Game:
             return "none"
         return " + ".join(SHOP_BY_KEY[key]["name"] for key in self.equipped_upgrades if key in SHOP_BY_KEY)
 
+    def has_computer(self):
+        return "cursed_computer" in self.owned_upgrades
+
+    def current_menu_options(self):
+        options = list(MENU_OPTIONS)
+        if self.has_computer():
+            options.insert(2, "WEBSITE")
+        return options
+
     def add_money(self, amount, reason=""):
         if amount <= 0:
             return
@@ -622,6 +662,8 @@ class Game:
         self.invaders.clear()
         self.hazards.clear()
         self.falling.clear()
+        self.kicker_enemies.clear()
+        self.icy_blocks.clear()
         self.game_over = False
         self.victory = False
         self.paused = False
@@ -632,6 +674,8 @@ class Game:
             self.unlock("rude_start")
         if self.chaos == 2:
             self.unlock("chaos_3")
+        if not self.in_menu:
+            self.spawn_kicker_enemy()
 
     def build_level(self):
         self.blocks.clear()
@@ -671,6 +715,26 @@ class Game:
     def add_invader(self, text, x, y, dx, dy, color, size=18, life=220):
         self.invaders.append(InvaderText(text, x, y, dx, dy, life, color, size))
 
+    def is_pikmin_invader(self, obj):
+        text = obj.text.lower()
+        return any(word in text for word in ("pikmin", "leaf", "flower", "sprout", "help"))
+
+    def invader_rect(self, obj):
+        width = max(18, int(len(obj.text) * obj.size * 0.55))
+        height = max(18, obj.size + 8)
+        return pygame.Rect(int(obj.x - width / 2), int(obj.y - height / 2), width, height)
+
+    def defeat_kicker_enemy(self, enemy, reason):
+        if enemy not in self.kicker_enemies:
+            return
+        self.kicker_enemies.remove(enemy)
+        self.score += int(180 * self.score_multiplier())
+        self.add_money(4, reason)
+        self.gain_xp(5)
+        self.spawn_particles(enemy.rect.centerx, enemy.rect.centery, COLORS["white"], 22)
+        self.set_message("KICKY ROUND THING GOT SWARMED" if "PIKMIN" in reason else "KICKY ROUND THING BONKED", 120)
+        self.play_sound("enemy")
+
     def spawn_particles(self, x, y, color, count=12):
         for _ in range(count):
             angle = random.random() * math.tau
@@ -699,6 +763,30 @@ class Game:
         x = -90 if side < 0 else WIDTH + 20
         dx = random.uniform(2.6, 5.3) * -side
         self.hazards.append(Hazard(pygame.Rect(x, y, random.randint(70, 140), 16), dx, random.choice([COLORS["red"], COLORS["purple"], COLORS["yellow"]])))
+
+    def spawn_kicker_enemy(self):
+        if len(self.kicker_enemies) >= 1 + (1 if self.chaos == 2 and self.level >= 2 else 0):
+            return
+        x = random.randint(110, WIDTH - 150)
+        y = BLOCK_TOP + BLOCK_ROWS * (BLOCK_H + BLOCK_GAP) + random.randint(10, 44)
+        y = min(y, PADDLE_Y - 150)
+        stationary = random.random() < 0.28
+        dx = 0 if stationary else random.choice([-1.6, 1.6])
+        rect = pygame.Rect(x, y, 42, 38)
+        self.kicker_enemies.append(KickerEnemy(rect, dx, random.randint(70, 150), 0, stationary))
+        self.unlock("outmaway_sighting")
+        self.set_dialogue("A round goggle creature has arrived to kick frozen rectangles.", 210)
+
+    def kick_icy_block(self, enemy):
+        direction = -1 if enemy.dx < 0 else 1
+        if enemy.stationary:
+            direction = -1 if self.ball.centerx < enemy.rect.centerx else 1
+        rect = pygame.Rect(enemy.rect.centerx + direction * 26, enemy.rect.centery - 11, 26, 22)
+        self.icy_blocks.append(IcyBlock(rect, direction * (4.6 + self.chaos * 0.9), 260, 0.0))
+        enemy.panic_timer = 26
+        enemy.kick_timer = random.randint(95, 165)
+        self.unlock("ice_kicked")
+        self.play_sound("power")
 
     def start_map_encounter(self):
         node = MAP_NODES[self.map_selection]
@@ -914,7 +1002,9 @@ class Game:
             self.spawn_hazard()
 
     def handle_menu_activate(self):
-        option = MENU_OPTIONS[self.menu_selection]
+        options = self.current_menu_options()
+        self.menu_selection %= len(options)
+        option = options[self.menu_selection]
         if option == "START THE INCIDENT":
             self.in_menu = False
             self.reset_run()
@@ -924,11 +1014,11 @@ class Game:
             self.in_menu = False
             self.in_map = True
             self.menu_story = "SELECT A BAD PLACE TO VISIT"
-        elif option == "MINIGAMES":
+        elif option == "WEBSITE":
             self.in_menu = False
             self.in_minigames = True
             self.active_minigame = None
-            self.menu_story = "SELECT A SIDE QUEST THAT SHOULD NOT AFFECT THE ECONOMY"
+            self.menu_story = "WELCOME TO BLOCKNET. NOTHING HERE IS SECURE."
         elif option == "SHOP":
             self.in_menu = False
             self.in_shop = True
@@ -999,7 +1089,15 @@ class Game:
             self.money -= item["cost"]
             self.owned_upgrades.add(key)
             self.unlock("first_purchase")
-            self.menu_story = f"BOUGHT {item['name'].upper()}. NOW EQUIP IT LIKE A BUILD."
+            if item.get("type") == "unlock":
+                if key == "cursed_computer":
+                    self.unlock("computer_owner")
+                self.menu_story = f"BOUGHT {item['name'].upper()}. WEBSITE OPTION UNLOCKED."
+            else:
+                self.menu_story = f"BOUGHT {item['name'].upper()}. NOW EQUIP IT LIKE A BUILD."
+            self.play_sound("choice")
+        elif item.get("type") == "unlock":
+            self.menu_story = f"{item['name'].upper()} IS ALREADY INSTALLED"
             self.play_sound("choice")
         elif key in self.equipped_upgrades:
             self.equipped_upgrades.remove(key)
@@ -1101,10 +1199,11 @@ class Game:
             elif self.in_shop:
                 self.handle_shop_event(event)
             elif self.in_menu:
+                options = self.current_menu_options()
                 if event.key in (pygame.K_UP, pygame.K_w):
-                    self.menu_selection = (self.menu_selection - 1) % len(MENU_OPTIONS)
+                    self.menu_selection = (self.menu_selection - 1) % len(options)
                 elif event.key in (pygame.K_DOWN, pygame.K_s):
-                    self.menu_selection = (self.menu_selection + 1) % len(MENU_OPTIONS)
+                    self.menu_selection = (self.menu_selection + 1) % len(options)
                 elif event.key in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_a, pygame.K_d, pygame.K_RETURN, pygame.K_SPACE):
                     self.handle_menu_activate()
             else:
@@ -1162,6 +1261,8 @@ class Game:
         self.update_invaders()
         self.update_falling()
         self.update_hazards()
+        self.update_kicker_enemies()
+        self.update_icy_blocks()
         if self.in_minigames:
             self.update_minigames()
             return
@@ -1392,6 +1493,12 @@ class Game:
 
     def update_invaders(self):
         for obj in self.invaders[:]:
+            if self.is_pikmin_invader(obj) and self.kicker_enemies:
+                target = min(self.kicker_enemies, key=lambda enemy: abs(enemy.rect.centerx - obj.x) + abs(enemy.rect.centery - obj.y))
+                obj.dx += max(-0.18, min(0.18, (target.rect.centerx - obj.x) * 0.006))
+                obj.dy += max(-0.14, min(0.14, (target.rect.centery - obj.y) * 0.005))
+                obj.dx = max(-4.2, min(4.2, obj.dx))
+                obj.dy = max(-3.2, min(3.2, obj.dy))
             obj.x += obj.dx
             obj.y += obj.dy
             obj.life -= 1
@@ -1422,6 +1529,85 @@ class Game:
         chance = (0.001 + 0.001 * self.chaos) * self.rules()["hazard"]
         if not self.in_menu and not self.in_settings and not self.in_map and not self.in_minigames and not self.in_shop and not self.paused and random.random() < chance:
             self.spawn_hazard()
+
+    def update_kicker_enemies(self):
+        if self.in_menu or self.in_settings or self.in_map or self.in_minigames or self.in_shop or self.in_story_choice or self.paused or self.game_over or self.victory:
+            return
+        if not self.kicker_enemies and random.random() < 0.0015 * (self.chaos + 1):
+            self.spawn_kicker_enemy()
+        for enemy in self.kicker_enemies[:]:
+            if enemy.panic_timer > 0:
+                enemy.panic_timer -= 1
+            if not enemy.stationary:
+                enemy.rect.x += int(enemy.dx)
+                if enemy.rect.left < 30 or enemy.rect.right > WIDTH - 30:
+                    enemy.dx *= -1
+                    enemy.rect.x += int(enemy.dx) * 2
+            enemy.kick_timer -= 1
+            if enemy.kick_timer <= 0:
+                self.kick_icy_block(enemy)
+            for obj in self.invaders[:]:
+                if not self.is_pikmin_invader(obj):
+                    continue
+                if enemy.rect.colliderect(self.invader_rect(obj)):
+                    self.invaders.remove(obj)
+                    enemy.hp -= 1
+                    enemy.panic_timer = 42
+                    enemy.kick_timer = max(enemy.kick_timer, 45)
+                    self.spawn_particles(int(obj.x), int(obj.y), COLORS["green"], 14)
+                    self.unlock("natural_enemies")
+                    self.set_dialogue("The tiny plant squad has chosen violence against the kicker.", 180)
+                    if enemy.hp <= 0:
+                        self.defeat_kicker_enemy(enemy, "PIKMIN SWARM")
+                        break
+            if enemy.rect.colliderect(self.ball):
+                self.ball_dy *= -1
+                self.defeat_kicker_enemy(enemy, "KICKER BONK")
+
+    def update_icy_blocks(self):
+        if self.in_menu or self.in_settings or self.in_map or self.in_minigames or self.in_shop or self.in_story_choice or self.paused or self.game_over or self.victory:
+            return
+        for ice in self.icy_blocks[:]:
+            ice.rect.x += int(ice.dx)
+            ice.spin += ice.dx * 0.04
+            ice.life -= 1
+            if ice.life <= 0 or ice.rect.right < -40 or ice.rect.left > WIDTH + 40:
+                self.icy_blocks.remove(ice)
+                continue
+            if ice.rect.colliderect(self.ball):
+                self.icy_blocks.remove(ice)
+                self.ball_dx = -self.ball_dx + ice.dx * 0.18
+                self.ball_dy *= -1
+                self.spawn_particles(ice.rect.centerx, ice.rect.centery, COLORS["cyan"], 18)
+                self.play_sound("break")
+                continue
+            pikmin_hit = None
+            for obj in self.invaders:
+                if self.is_pikmin_invader(obj) and ice.rect.colliderect(self.invader_rect(obj)):
+                    pikmin_hit = obj
+                    break
+            if pikmin_hit is not None:
+                self.icy_blocks.remove(ice)
+                self.invaders.remove(pikmin_hit)
+                self.spawn_particles(ice.rect.centerx, ice.rect.centery, COLORS["green"], 10)
+                self.spawn_particles(ice.rect.centerx, ice.rect.centery, COLORS["cyan"], 10)
+                self.unlock("natural_enemies")
+                self.set_dialogue("Ice block versus tiny plant: nature remains concerning.", 160)
+                self.play_sound("break")
+                continue
+            if ice.rect.colliderect(self.paddle):
+                self.icy_blocks.remove(ice)
+                self.combo = 0
+                self.reverse_timer = max(self.reverse_timer, 85)
+                self.controls_reversed = True
+                self.spawn_particles(ice.rect.centerx, ice.rect.centery, COLORS["cyan"], 16)
+                self.set_message("ICY BLOCK KICKED YOUR CONTROLS", 120)
+                self.play_sound("angry")
+                continue
+            if self.two_player and ice.rect.colliderect(self.paddle2):
+                self.icy_blocks.remove(ice)
+                self.spawn_particles(ice.rect.centerx, ice.rect.centery, COLORS["blue"], 16)
+                self.play_sound("break")
 
     def draw_text(self, text, font_key, color, center=None, topleft=None, right=None):
         surf = self.fonts[font_key].render(text, True, color)
@@ -1461,9 +1647,12 @@ class Game:
 
     def draw_menu(self):
         self.draw_text("BLOCK BREAKER: REAL CURSED EDITION", "big", COLORS["cyan"], center=(WIDTH // 2, 82))
-        self.draw_text(f"Coins: {self.money}   Equipped: {self.equipped_label()}", "small", COLORS["yellow"], center=(WIDTH // 2, 118))
-        for index, option in enumerate(MENU_OPTIONS):
-            y = 150 + index * 34
+        website_status = "Website: ONLINE" if self.has_computer() else "Website: buy computer in shop"
+        self.draw_text(f"Coins: {self.money}   Equipped: {self.equipped_label()}   {website_status}", "small", COLORS["yellow"], center=(WIDTH // 2, 118))
+        options = self.current_menu_options()
+        self.menu_selection %= len(options)
+        for index, option in enumerate(options):
+            y = 150 + index * 32
             selected = index == self.menu_selection
             label = option
             if option == "DIFFICULTY":
@@ -1474,9 +1663,11 @@ class Game:
                 label = f"{option}: {len(self.achievements)}/{len(ACHIEVEMENTS)}"
             elif option == "SHOP":
                 label = f"{option}: {self.money} COINS"
+            elif option == "WEBSITE":
+                label = "WEBSITE: BLOCKNET DOT WHY"
             color = COLORS["yellow"] if selected else COLORS["white"]
             self.draw_text((">> " if selected else "   ") + label, "normal", color, center=(WIDTH // 2, y))
-        if MENU_OPTIONS[self.menu_selection] == "ACHIEVEMENTS":
+        if options[self.menu_selection] == "ACHIEVEMENTS":
             names = [name for key, name in ACHIEVEMENTS.items() if key in self.achievements]
             text = " | ".join(names[:4]) if names else "No achievements yet. Suspiciously clean."
             self.draw_text(text, "tiny", (202, 255, 191), center=(WIDTH // 2, 458))
@@ -1528,32 +1719,43 @@ class Game:
             flame = [(x, y - 28 * scale), (x + 20 * scale, y + 8 * scale), (x, y + 26 * scale), (x - 20 * scale, y + 8 * scale)]
             pygame.draw.polygon(self.screen, COLORS["red"], flame)
             pygame.draw.polygon(self.screen, COLORS["yellow"], [(x, y - 12 * scale), (x + 9 * scale, y + 9 * scale), (x, y + 17 * scale), (x - 9 * scale, y + 9 * scale)])
+        elif sprite == "COMPUTER":
+            monitor = pygame.Rect(x - 28 * scale, y - 22 * scale, 56 * scale, 38 * scale)
+            pygame.draw.rect(self.screen, (20, 34, 48), monitor, border_radius=5)
+            pygame.draw.rect(self.screen, COLORS["cyan"], monitor, 3, border_radius=5)
+            pygame.draw.rect(self.screen, (6, 14, 22), monitor.inflate(-9 * scale, -9 * scale), border_radius=3)
+            self.draw_text("WWW", "tiny", COLORS["green"], center=(x, y - 4 * scale))
+            pygame.draw.rect(self.screen, COLORS["muted"], pygame.Rect(x - 8 * scale, y + 17 * scale, 16 * scale, 12 * scale))
+            pygame.draw.rect(self.screen, COLORS["white"], pygame.Rect(x - 24 * scale, y + 28 * scale, 48 * scale, 7 * scale), border_radius=3)
 
     def draw_shop(self):
         self.draw_text("SHOP: BUILD-A-PADDLE WORKSHOP", "big", COLORS["cyan"], center=(WIDTH // 2, 70))
         self.draw_text(f"Coins {self.money}   Equip slots: {self.equipped_label()}", "small", COLORS["yellow"], center=(WIDTH // 2, 108))
-        panel = pygame.Rect(72, 140, WIDTH - 144, 374)
+        panel = pygame.Rect(72, 130, WIDTH - 144, 414)
         pygame.draw.rect(self.screen, (16, 22, 33), panel, border_radius=14)
         pygame.draw.rect(self.screen, COLORS["yellow"], panel, 2, border_radius=14)
         for index, item in enumerate(SHOP_ITEMS):
-            y = 174 + index * 62
+            y = 160 + index * 54
             selected = index == self.shop_selection
             owned = item["key"] in self.owned_upgrades
             equipped = item["key"] in self.equipped_upgrades
-            row = pygame.Rect(92, y - 20, WIDTH - 184, 52)
+            row = pygame.Rect(92, y - 19, WIDTH - 184, 48)
             if selected:
                 pygame.draw.rect(self.screen, (42, 38, 20), row, border_radius=10)
                 pygame.draw.rect(self.screen, COLORS["yellow"], row, 2, border_radius=10)
             self.draw_shop_sprite(item["sprite"], (126, y + 4), 1)
-            status = "EQUIPPED" if equipped else ("OWNED" if owned else f"{item['cost']} COINS")
+            if item.get("type") == "unlock" and owned:
+                status = "INSTALLED"
+            else:
+                status = "EQUIPPED" if equipped else ("OWNED" if owned else f"{item['cost']} COINS")
             color = COLORS["green"] if equipped else (COLORS["cyan"] if owned else COLORS["white"])
             self.draw_text(f"{item['name']} - {status}", "normal", color, topleft=(172, y - 14))
             self.draw_text(item["desc"], "tiny", COLORS["muted"], topleft=(172, y + 13))
-        back_y = 174 + len(SHOP_ITEMS) * 62
+        back_y = 160 + len(SHOP_ITEMS) * 54
         back_color = COLORS["yellow"] if self.shop_selection == len(SHOP_ITEMS) else COLORS["white"]
         self.draw_text((">> " if self.shop_selection == len(SHOP_ITEMS) else "   ") + "BACK TO MENU", "normal", back_color, center=(WIDTH // 2, back_y))
-        self.draw_text(self.menu_story, "small", COLORS["white"], center=(WIDTH // 2, 548))
-        self.draw_text("UP/DOWN choose   ENTER buy/equip/unequip   M back", "tiny", COLORS["muted"], center=(WIDTH // 2, 584))
+        self.draw_text(self.menu_story, "small", COLORS["white"], center=(WIDTH // 2, 558))
+        self.draw_text("UP/DOWN choose   ENTER buy/equip/install   M back", "tiny", COLORS["muted"], center=(WIDTH // 2, 594))
 
     def draw_map(self):
         self.draw_text("OVERWORLD MAP OF BAD IDEAS", "big", COLORS["cyan"], center=(WIDTH // 2, 78))
@@ -1596,13 +1798,22 @@ class Game:
         self.draw_overlays()
 
     def draw_minigame_hub(self):
-        self.draw_text("MINIGAME CLOSET OF QUESTIONABLE PRIZES", "big", COLORS["cyan"], center=(WIDTH // 2, 82))
-        self.draw_text("Win tiny prizes before returning to brick-related responsibilities.", "small", COLORS["yellow"], center=(WIDTH // 2, 120))
-        card = pygame.Rect(200, 162, WIDTH - 400, 272)
+        self.draw_text("BLOCKNET DOT WHY", "big", COLORS["cyan"], center=(WIDTH // 2, 74))
+        self.draw_text("Connected via Questionable Computer. Browser history is judging you.", "small", COLORS["yellow"], center=(WIDTH // 2, 112))
+        browser = pygame.Rect(92, 142, WIDTH - 184, 344)
+        pygame.draw.rect(self.screen, (10, 16, 24), browser, border_radius=12)
+        pygame.draw.rect(self.screen, COLORS["cyan"], browser, 2, border_radius=12)
+        pygame.draw.rect(self.screen, (26, 32, 42), pygame.Rect(browser.x, browser.y, browser.width, 38), border_top_left_radius=12, border_top_right_radius=12)
+        for index, color in enumerate((COLORS["red"], COLORS["yellow"], COLORS["green"])):
+            pygame.draw.circle(self.screen, color, (browser.x + 24 + index * 22, browser.y + 19), 7)
+        address = pygame.Rect(browser.x + 110, browser.y + 10, browser.width - 135, 18)
+        pygame.draw.rect(self.screen, (5, 9, 14), address, border_radius=8)
+        self.draw_text("https://blocknet.why/minigames?safe=no", "tiny", COLORS["muted"], topleft=(address.x + 12, address.y + 2))
+        card = pygame.Rect(200, 198, WIDTH - 400, 224)
         pygame.draw.rect(self.screen, (15, 23, 34), card, border_radius=14)
         pygame.draw.rect(self.screen, COLORS["blue"], card, 2, border_radius=14)
         for index, option in enumerate(MINIGAME_OPTIONS):
-            y = 210 + index * 52
+            y = 238 + index * 44
             selected = index == self.minigame_selection
             color = COLORS["yellow"] if selected else COLORS["white"]
             label = option
@@ -1613,8 +1824,9 @@ class Game:
             elif option == "MEME SLOTS":
                 label += "  (random nonsense)"
             self.draw_text((">> " if selected else "   ") + label, "normal", color, center=(WIDTH // 2, y))
-        self.draw_text(self.menu_story, "small", COLORS["white"], center=(WIDTH // 2, 492))
-        self.draw_text("UP/DOWN choose   ENTER start   M back", "tiny", COLORS["muted"], center=(WIDTH // 2, 540))
+        self.draw_text("POPUP: You are the 1,000,000th paddle. Probably.", "tiny", COLORS["pink"], center=(WIDTH // 2, 456))
+        self.draw_text(self.menu_story, "small", COLORS["white"], center=(WIDTH // 2, 520))
+        self.draw_text("UP/DOWN choose   ENTER click link   M close browser", "tiny", COLORS["muted"], center=(WIDTH // 2, 558))
 
     def draw_stonks(self):
         self.draw_text("STONKS MARKET: THE ECONOMY HAS COLLISION DETECTION", "big", COLORS["green"], center=(WIDTH // 2, 74))
@@ -1710,6 +1922,8 @@ class Game:
         self.draw_blocks()
         for h in self.hazards:
             pygame.draw.rect(self.screen, h.color, h.rect, border_radius=3)
+        self.draw_icy_blocks()
+        self.draw_kicker_enemies()
         for item in self.falling:
             color = POWER_COLORS[item.kind]
             if item.angry:
@@ -1776,6 +1990,41 @@ class Game:
                 color = tuple(max(80, int(c * 0.55)) for c in color)
             pygame.draw.rect(self.screen, color, block.rect, border_radius=4)
             pygame.draw.rect(self.screen, (255, 255, 255), block.rect, 1, border_radius=4)
+
+    def draw_icy_blocks(self):
+        for ice in self.icy_blocks:
+            shimmer = int(30 + 20 * math.sin(ice.spin))
+            color = (120 + shimmer, 220, 255)
+            pygame.draw.rect(self.screen, color, ice.rect, border_radius=5)
+            pygame.draw.rect(self.screen, COLORS["white"], ice.rect, 2, border_radius=5)
+            pygame.draw.line(self.screen, (70, 170, 230), ice.rect.midleft, ice.rect.midright, 2)
+            pygame.draw.line(self.screen, (220, 250, 255), ice.rect.topleft, ice.rect.bottomright, 2)
+
+    def draw_kicker_enemies(self):
+        for enemy in self.kicker_enemies:
+            rect = enemy.rect
+            cx, cy = rect.center
+            wobble = int(math.sin(pygame.time.get_ticks() / 90) * (4 if enemy.panic_timer > 0 else 2))
+            body = pygame.Rect(rect.x, rect.y + wobble, rect.width, rect.height)
+            left_ear = [(body.left + 7, body.top + 7), (body.left + 13, body.top - 8), (body.left + 20, body.top + 8)]
+            right_ear = [(body.right - 7, body.top + 7), (body.right - 13, body.top - 8), (body.right - 20, body.top + 8)]
+            pygame.draw.polygon(self.screen, COLORS["white"], left_ear)
+            pygame.draw.polygon(self.screen, COLORS["white"], right_ear)
+            pygame.draw.ellipse(self.screen, COLORS["white"], body)
+            pygame.draw.ellipse(self.screen, COLORS["muted"], body, 2)
+            goggles = pygame.Rect(body.left + 6, body.top + 11, body.width - 12, 13)
+            pygame.draw.rect(self.screen, COLORS["red"], goggles.inflate(6, 5), border_radius=8)
+            pygame.draw.rect(self.screen, (36, 50, 70), goggles, border_radius=7)
+            pygame.draw.circle(self.screen, COLORS["cyan"], (goggles.left + 10, goggles.centery), 4)
+            pygame.draw.circle(self.screen, COLORS["cyan"], (goggles.right - 10, goggles.centery), 4)
+            shoe_y = body.bottom - 2
+            step = -5 if enemy.dx < 0 else 5
+            pygame.draw.ellipse(self.screen, COLORS["red"], pygame.Rect(cx - 23 + step, shoe_y, 18, 9))
+            pygame.draw.ellipse(self.screen, COLORS["red"], pygame.Rect(cx + 5 + step, shoe_y, 18, 9))
+            for dot in range(enemy.hp):
+                pygame.draw.circle(self.screen, COLORS["green"], (body.left + 9 + dot * 10, body.bottom + 14), 3)
+            if enemy.panic_timer > 0:
+                self.draw_text("KICK!", "tiny", COLORS["yellow"], center=(cx, body.top - 18))
 
     def draw_particles(self):
         for p in self.particles:
